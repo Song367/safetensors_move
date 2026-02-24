@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件移动工具</title>
+    <link href="https://cdn.bootcdn.net/ajax/libs/twitter-bootstrap/5.3.1/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .file-list {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            padding: 10px;
+            border-radius: 5px;
+        }
+        .file-item {
+            cursor: pointer;
+            padding: 5px;
+            border-bottom: 1px solid #eee;
+        }
+        .file-item:hover {
+            background-color: #f8f9fa;
+        }
+        .file-item.selected {
+            background-color: #0d6efd;
+            color: white;
+        }
+        .dir-item {
+            color: #0d6efd;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="container mt-5">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1>文件移动工具</h1>
+            <a href="/logout" class="btn btn-outline-danger">退出登录</a>
+        </div>
+        
+        <div class="row">
+            <!-- 源目录面板 -->
+            <div class="col-md-5">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span>源目录</span>
+                        <button class="btn btn-sm btn-success" onclick="createFolder('source')">+ 新建文件夹</button>
+                    </div>
+                    <div class="card-body">
+                        <div class="input-group mb-3">
+                            <input type="text" id="sourcePath" class="form-control" placeholder="输入源目录路径" value="/root/workplace/train_tools/ai-toolkit/output">
+                            <button class="btn btn-primary" onclick="loadFiles('source')">加载</button>
+                        </div>
+                        <div id="sourceList" class="file-list"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 操作按钮 -->
+            <div class="col-md-2 d-flex flex-column justify-content-center align-items-center">
+                <button class="btn btn-success btn-lg mb-3" onclick="moveFiles()">
+                    移动 &rarr;
+                </button>
+                <div id="message" class="text-center text-danger"></div>
+            </div>
+
+            <!-- 目标目录面板 -->
+            <div class="col-md-5">
+                <div class="card">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <span>目标目录</span>
+                        <button class="btn btn-sm btn-success" onclick="createFolder('dest')">+ 新建文件夹</button>
+                    </div>
+                    <div class="card-body">
+                        <div class="input-group mb-3">
+                            <input type="text" id="destPath" class="form-control" placeholder="输入目标目录路径" value="/data/run_tools/ComfyUI/models">
+                            <button class="btn btn-primary" onclick="loadFiles('dest')">加载</button>
+                        </div>
+                        <div id="destList" class="file-list"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFiles = new Set();
+        let currentSourcePath = '';
+
+        async function loadFiles(type) {
+            const pathInput = document.getElementById(type === 'source' ? 'sourcePath' : 'destPath');
+            const listContainer = document.getElementById(type === 'source' ? 'sourceList' : 'destList');
+            const path = pathInput.value.trim();
+
+            if (!path) {
+                alert('请输入目录路径');
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/list_files?path=${encodeURIComponent(path)}`);
+                if (response.status === 401) {
+                     window.location.href = '/login';
+                     return;
+                }
+                
+                const data = await response.json();
+
+                if (response.ok) {
+                    renderList(listContainer, data.files, data.dirs, type);
+                    if (type === 'source') {
+                        currentSourcePath = path;
+                        selectedFiles.clear(); // 切换目录清空选择
+                    }
+                } else {
+                    listContainer.innerHTML = `<div class="text-danger">错误: ${data.error}</div>`;
+                }
+            } catch (error) {
+                listContainer.innerHTML = `<div class="text-danger">请求失败: ${error.message}</div>`;
+            }
+        }
+
+        function renderList(container, files, dirs, type) {
+            container.innerHTML = '';
+            const pathInput = document.getElementById(type === 'source' ? 'sourcePath' : 'destPath');
+            const currentPath = pathInput.value;
+            const separator = currentPath.includes('/') ? '/' : '\\';
+            
+            // 渲染文件夹
+            dirs.forEach(dir => {
+                const div = document.createElement('div');
+                div.className = 'file-item dir-item d-flex justify-content-between align-items-center';
+                
+                const span = document.createElement('span');
+                span.textContent = `📁 ${dir}`;
+                span.onclick = () => {
+                     let newPath = currentPath.endsWith(separator) ? currentPath + dir : currentPath + separator + dir;
+                     pathInput.value = newPath;
+                     loadFiles(type);
+                };
+                div.appendChild(span);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn btn-sm btn-danger';
+                delBtn.innerHTML = '&times;';
+                delBtn.title = '删除文件夹';
+                delBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteItem(currentPath.endsWith(separator) ? currentPath + dir : currentPath + separator + dir, 'dir', type);
+                };
+                div.appendChild(delBtn);
+
+                container.appendChild(div);
+            });
+
+            // 渲染文件
+            files.forEach(file => {
+                const div = document.createElement('div');
+                div.className = 'file-item d-flex justify-content-between align-items-center';
+                
+                const span = document.createElement('span');
+                span.textContent = `📄 ${file}`;
+                span.className = 'flex-grow-1';
+                
+                if (type === 'source') {
+                    span.onclick = () => toggleSelection(div, file);
+                }
+                div.appendChild(span);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'btn btn-sm btn-danger';
+                delBtn.innerHTML = '&times;';
+                delBtn.title = '删除文件';
+                delBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    deleteItem(currentPath.endsWith(separator) ? currentPath + file : currentPath + separator + file, 'file', type);
+                };
+                div.appendChild(delBtn);
+                
+                container.appendChild(div);
+            });
+        }
+
+        async function createFolder(type) {
+            const pathInput = document.getElementById(type === 'source' ? 'sourcePath' : 'destPath');
+            const parentDir = pathInput.value.trim();
+            if (!parentDir) {
+                alert('请先选择目录');
+                return;
+            }
+
+            const folderName = prompt('请输入新文件夹名称:');
+            if (!folderName) return;
+
+            try {
+                const response = await fetch('/api/create_folder', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ parent_dir: parentDir, folder_name: folderName })
+                });
+                const result = await response.json();
+                if (response.ok) {
+                    loadFiles(type);
+                } else {
+                    alert('创建失败: ' + result.error);
+                }
+            } catch (error) {
+                alert('请求失败: ' + error.message);
+            }
+        }
+
+        async function deleteItem(path, type, listType) {
+            if (!confirm(`确定要删除${type === 'dir' ? '文件夹' : '文件'}吗？\n${path}`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/delete_item', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ path: path, type: type })
+                });
+                const result = await response.json();
+                if (response.ok) {
+                    loadFiles(listType);
+                } else {
+                    alert('删除失败: ' + result.error);
+                }
+            } catch (error) {
+                alert('请求失败: ' + error.message);
+            }
+        }
+
+
+        function toggleSelection(element, fileName) {
+            if (selectedFiles.has(fileName)) {
+                selectedFiles.delete(fileName);
+                element.classList.remove('selected');
+            } else {
+                selectedFiles.add(fileName);
+                element.classList.add('selected');
+            }
+        }
+
+        async function moveFiles() {
+            const destPath = document.getElementById('destPath').value.trim();
+            
+            if (selectedFiles.size === 0) {
+                alert('请先选择要移动的文件');
+                return;
+            }
+            if (!destPath) {
+                alert('请输入目标目录路径');
+                return;
+            }
+
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = '正在移动...';
+
+            let successCount = 0;
+            let failCount = 0;
+
+            for (const fileName of selectedFiles) {
+                try {
+                    const response = await fetch('/api/move_file', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            source_dir: currentSourcePath,
+                            filename: fileName,
+                            dest_dir: destPath
+                        })
+                    });
+
+                    const result = await response.json();
+                    if (response.ok) {
+                        successCount++;
+                    } else {
+                        console.error(`移动失败 ${fileName}:`, result.error);
+                        failCount++;
+                    }
+                } catch (error) {
+                    console.error(`请求错误 ${fileName}:`, error);
+                    failCount++;
+                }
+            }
+
+            messageDiv.textContent = `完成: 成功 ${successCount}, 失败 ${failCount}`;
+            
+            // 刷新列表
+            loadFiles('source');
+            loadFiles('dest');
+            selectedFiles.clear();
+        }
+
+        // 页面加载完成后自动加载两个目录
+        window.addEventListener('load', () => {
+            loadFiles('source');
+            loadFiles('dest');
+        });
+    </script>
+</body>
+</html>
