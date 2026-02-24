@@ -3,7 +3,7 @@
 # ==========================================
 # 配置区域
 # ==========================================
-PORT=9119
+PORT=9120
 CONDA_ENV="safetensors_move"
 PID_FILE="safetensors_move.pid"
 LOG_FILE="safetensors_move.log"
