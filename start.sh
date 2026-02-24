@@ -69,13 +69,25 @@ echo "🔄 Activating conda environment: $CONDA_ENV"
 conda activate "$CONDA_ENV"
 
 # 4. 安装/检查依赖 (首次运行时有用)
+echo "📦 Checking dependencies..."
+
+# 如果 requirements.txt 存在，先尝试批量安装
 if [[ -f "requirements.txt" ]]; then
-    echo "📦 Checking dependencies..."
-    # 显式安装依赖，不再静默失败
-    pip install -r requirements.txt
+    pip install -r requirements.txt || echo "⚠️  Failed to install from requirements.txt, trying manual install..."
 fi
 
-# 检查 Gunicorn 是否已安装
+# 手动检查关键依赖，确保不会因为 requirements.txt 问题导致启动失败
+# 注意：dotenv 模块对应的包名是 python-dotenv
+if ! python -c "import flask" &> /dev/null; then
+    echo "⚠️  Flask module not found. Installing..."
+    pip install flask
+fi
+
+if ! python -c "import dotenv" &> /dev/null; then
+    echo "⚠️  python-dotenv module not found. Installing..."
+    pip install python-dotenv
+fi
+
 if ! python -c "import gunicorn" &> /dev/null; then
     echo "⚠️  Gunicorn module not found. Installing..."
     pip install gunicorn
