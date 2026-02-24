@@ -71,17 +71,24 @@ conda activate "$CONDA_ENV"
 # 4. 安装/检查依赖 (首次运行时有用)
 if [[ -f "requirements.txt" ]]; then
     echo "📦 Checking dependencies..."
-    pip install -r requirements.txt > /dev/null 2>&1
+    # 显式安装依赖，不再静默失败
+    pip install -r requirements.txt
 fi
 
-# 5. 启动服务 (使用 Gunicorn 运行 Flask)
+# 检查 Gunicorn 是否已安装
+if ! python -c "import gunicorn" &> /dev/null; then
+    echo "⚠️  Gunicorn module not found. Installing..."
+    pip install gunicorn
+fi
+
+# 5. 启动服务 (使用 python -m gunicorn 运行 Flask，确保路径正确)
 echo "🚀 Starting service on port $PORT..."
 # -w 4: 4个工作进程
 # -b 0.0.0.0:$PORT: 绑定地址和端口
 # --access-logfile: 访问日志
 # --error-logfile: 错误日志
 # app:app : 模块名:应用实例名
-nohup gunicorn -w 4 -b 0.0.0.0:"$PORT" app:app > "$LOG_FILE" 2>&1 &
+nohup python -m gunicorn -w 4 -b 0.0.0.0:"$PORT" app:app > "$LOG_FILE" 2>&1 &
 
 NEW_PID=$!
 echo "$NEW_PID" > "$PID_FILE"
