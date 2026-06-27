@@ -97,10 +97,11 @@ fi
 echo "🚀 Starting service on port $PORT..."
 # -w 4: 4个工作进程
 # -b 0.0.0.0:$PORT: 绑定地址和端口
+# --timeout 1800: worker 超时 30 分钟，避免压缩+上传大文件时被提前杀掉
 # --access-logfile: 访问日志
 # --error-logfile: 错误日志
 # app:app : 模块名:应用实例名
-nohup python -m gunicorn -w 4 -b 0.0.0.0:"$PORT" app:app > "$LOG_FILE" 2>&1 &
+nohup python -m gunicorn -w 4 --timeout 1800 -b 0.0.0.0:"$PORT" app:app > "$LOG_FILE" 2>&1 &
 
 NEW_PID=$!
 echo "$NEW_PID" > "$PID_FILE"

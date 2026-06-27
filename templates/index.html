@@ -82,6 +82,30 @@
                 </div>
             </div>
         </div>
+
+        <!-- 压缩并上传到 Google Drive -->
+        <div class="row mt-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        压缩 cleaned 目录并上传到 Google Drive
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-2">
+                            将指定任务目录下的 <code>cleaned</code> 子目录压缩为 <code>clean.zip</code>，
+                            并通过服务器已配置的 rclone 上传到 <code>gdrive</code> 远程目录。
+                        </p>
+                        <div class="input-group mb-2">
+                            <span class="input-group-text">任务目录</span>
+                            <input type="text" id="taskPath" class="form-control" placeholder="输入任务目录路径（其中需包含 cleaned 子目录）" value="/data/run_trains/porn-spider-top/docker-workspace/tasks">
+                            <button class="btn btn-outline-primary" id="zipBtn" onclick="zipCleaned()">1. 压缩</button>
+                            <button class="btn btn-primary" id="uploadBtn" onclick="rcloneUpload()">2. 上传</button>
+                        </div>
+                        <div id="uploadMessage" class="small"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -294,6 +318,71 @@
             loadFiles('source');
             loadFiles('dest');
             selectedFiles.clear();
+        }
+
+        function fmtMB(size) {
+            return (size / 1024 / 1024).toFixed(2);
+        }
+
+        async function runTaskAction(url, runningText, onOk) {
+            const taskPath = document.getElementById('taskPath').value.trim();
+            const messageDiv = document.getElementById('uploadMessage');
+            const zipBtn = document.getElementById('zipBtn');
+            const uploadBtn = document.getElementById('uploadBtn');
+
+            if (!taskPath) {
+                alert('请输入任务目录路径');
+                return;
+            }
+
+            zipBtn.disabled = true;
+            uploadBtn.disabled = true;
+            messageDiv.className = 'small text-secondary';
+            messageDiv.textContent = runningText;
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ task_dir: taskPath })
+                });
+
+                if (response.status === 401) {
+                    window.location.href = '/login';
+                    return;
+                }
+
+                const result = await response.json();
+                if (response.ok) {
+                    messageDiv.className = 'small text-success';
+                    messageDiv.textContent = onOk(result);
+                } else {
+                    messageDiv.className = 'small text-danger';
+                    messageDiv.textContent = '失败: ' + result.error;
+                }
+            } catch (error) {
+                messageDiv.className = 'small text-danger';
+                messageDiv.textContent = '请求失败: ' + error.message;
+            } finally {
+                zipBtn.disabled = false;
+                uploadBtn.disabled = false;
+            }
+        }
+
+        function zipCleaned() {
+            return runTaskAction(
+                '/api/zip_cleaned',
+                '正在压缩 cleaned 目录...',
+                (r) => `压缩成功：${r.zip_path}（${fmtMB(r.size)} MB），可点击「上传」`
+            );
+        }
+
+        function rcloneUpload() {
+            return runTaskAction(
+                '/api/rclone_upload',
+                '正在通过 rclone 上传，请耐心等待...',
+                (r) => `上传成功：${r.remote_dest}（${fmtMB(r.size)} MB）`
+            );
         }
 
         // 页面加载完成后自动加载两个目录
